@@ -101,14 +101,14 @@ nav.tabbar button.active{color:var(--primary)}
   <button data-tab="historia" onclick="setTab('historia')"><i class="ti ti-history"></i>Historia</button>
   <button data-tab="panel" onclick="setTab('panel')"><i class="ti ti-settings"></i>Panel opiekuna</button>
 </nav>
- 
+
 <script>
 // ═════════════════════════ KONFIGURACJA ═════════════════════════
 const DAYS = ['Niedziela','Poniedziałek','Wtorek','Środa','Czwartek','Piątek','Sobota'];
 const DISPLAY_ORDER = [1,2,3,4,5,6,0]; // Pon..Nd
 const STOPNIE = ['Kandydat','Ministrant','Lektor','Animator'];
 const STOPIEN_KOLOR = {Kandydat:'pb-blue',Ministrant:'',Lektor:'pb-green',Animator:'pb-red'};
- 
+
 // ═════════════════════════ INDEXEDDB — LOKALNA BAZA DANYCH ═════════════════════════
 const DB_NAME='ministranciDB', DB_VERSION=1;
 let _dbPromise=null;
@@ -178,7 +178,7 @@ function nextId(list){
   const ids=list.map(x=>Number(x.id)).filter(n=>!isNaN(n)&&n>0);
   return ids.length?Math.max(...ids)+1:1;
 }
- 
+
 // ═════════════════════════ STAN ═════════════════════════
 const S = {
   tab: 'dzis',
@@ -193,15 +193,18 @@ const S = {
   newGrafikMszaId:'', newGrafikMinId:'',
   newWyd: {nazwa:'', dataOd:'', dataDo:'', pktDodatkowy:1},
   punktySort: {key:'punkty', dir:'desc'},
+  punktyOkres: 'all',            // 'all' albo 'RRRR-MM'
+  koleda: {total:'', minNiski:1, minWysoki:2, run:false},
+  historiaOsoba: '',             // '' = wszyscy, inaczej id ministranta
 };
- 
+
 // ═════════════════════════ DATY ═════════════════════════
 function pad(n){return String(n).padStart(2,'0')}
 function todayStr(){const d=new Date();return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`}
 function addDaysStr(str,delta){const d=new Date(str+'T00:00:00');d.setDate(d.getDate()+delta);return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`}
 function dowOf(str){return new Date(str+'T00:00:00').getDay()}
 function fmtPL(str){const [y,m,d]=str.split('-');return `${d}.${m}.${y}`}
- 
+
 // ═════════════════════════ POMOCNICZE UI ═════════════════════════
 function setSyncStatus(s){const el=document.getElementById('syncDot');el.className='sync-dot'+(s==='err'?' err':'')}
 function toast(msg,type='ok',ms=2600){
@@ -225,7 +228,7 @@ function recomputePunkty(){
     S.punkty[w.ministrantId]=(S.punkty[w.ministrantId]||0)+(Number(w.punkty)||0);
   });
 }
- 
+
 // ═════════════════════════ ZASIEW DOMYŚLNYCH WPISÓW (ostatnie 7 dni) ═════════════════════════
 async function ensureLedgerUpToDate(){
   const existingKeys=new Set(S.wpisyPunktowe.map(w=>w.klucz));
@@ -245,7 +248,7 @@ async function ensureLedgerUpToDate(){
     }
   }
 }
- 
+
 // ═════════════════════════ INIT ═════════════════════════
 async function init(){
   try{
@@ -271,7 +274,7 @@ async function init(){
   }
 }
 function setTab(t){S.tab=t;render();}
- 
+
 // ═════════════════════════ AKCJE: OBECNOŚĆ ═════════════════════════
 async function toggleObecnosc(dateStr,mszaId,minId){
   const msza=fMsza(mszaId);if(!msza)return;
@@ -286,9 +289,9 @@ async function toggleObecnosc(dateStr,mszaId,minId){
   try{await dbPut('wpisyPunktowe',w);setSyncStatus('ok');}
   catch(e){setSyncStatus('err');toast('Błąd zapisu lokalnego!','err',4000);}
 }
- 
+
 function dodKlucz(dateStr,zrodloTyp,zrodloId){return `${dateStr}_${zrodloTyp}${zrodloId}`}
- 
+
 async function addDodatkowy(dateStr,zrodloTyp,zrodloId){
   const ik=`${zrodloTyp}_${zrodloId}_${dateStr}`;
   const val=(S.extraInputs[ik]||'').trim();if(!val)return;
@@ -299,7 +302,7 @@ async function addDodatkowy(dateStr,zrodloTyp,zrodloId){
   if(S.dodatkowi[key].find(d=>String(d.ministrantId)===String(min.id))){toast('Już jest na liście','err');return;}
   S.dodatkowi[key].push({ministrantId:min.id,name:min.imie+' '+min.nazwisko});
   S.extraInputs[ik]='';
- 
+
   let pktDodatkowy=1,zrodlo;
   if(zrodloTyp==='msza'){zrodlo=fMsza(zrodloId);pktDodatkowy=zrodlo?Number(zrodlo.pktDodatkowy)||1:1;}
   else{zrodlo=fWyd(zrodloId);pktDodatkowy=zrodlo?Number(zrodlo.pktDodatkowy)||1:1;}
@@ -315,7 +318,7 @@ async function addDodatkowy(dateStr,zrodloTyp,zrodloId){
     setSyncStatus('ok');
   }catch(e){setSyncStatus('err');toast('Błąd zapisu lokalnego!','err',4000);}
 }
- 
+
 async function removeDodatkowy(dateStr,zrodloTyp,zrodloId,minId){
   const key=dodKlucz(dateStr,zrodloTyp,zrodloId);
   S.dodatkowi[key]=(S.dodatkowi[key]||[]).filter(d=>String(d.ministrantId)!==String(minId));
@@ -330,7 +333,7 @@ async function removeDodatkowy(dateStr,zrodloTyp,zrodloId,minId){
     setSyncStatus('ok');
   }catch(e){setSyncStatus('err');toast('Błąd zapisu lokalnego!','err',4000);}
 }
- 
+
 // ═════════════════════════ AKCJE: PIN ═════════════════════════
 async function checkPin(){
   if(!S.pinSet){
@@ -343,7 +346,7 @@ async function checkPin(){
   if(row&&String(row.wartosc)===String(S.pinInput.trim())){S.pinUnlocked=true;S.pinInput='';render();}
   else{toast('Błędny PIN','err');S.pinInput='';render();}
 }
- 
+
 // ═════════════════════════ AKCJE: PANEL OPIEKUNA — CRUD ═════════════════════════
 async function addMin(){
   const {imie,nazwisko,stopien}=S.newMin;
@@ -372,7 +375,7 @@ async function deleteMin(id){
   S.grafik=S.grafik.filter(g=>g.ministrantId!=id);
   toast('Usunięto');render();
 }
- 
+
 async function addMsza(){
   const mm=S.newMsza;if(!mm.godzina)return;
   const id=nextId(S.msze);
@@ -388,7 +391,7 @@ async function deleteMsza(id){
   S.grafik=S.grafik.filter(g=>g.mszaId!=id);
   toast('Usunięto');render();
 }
- 
+
 async function addGrafik(){
   const mszaId=S.newGrafikMszaId,ministrantId=S.newGrafikMinId;
   if(!mszaId||!ministrantId)return;
@@ -404,7 +407,7 @@ async function deleteGrafik(mszaId,ministrantId){
   S.grafik=S.grafik.filter(x=>!(x.mszaId==mszaId&&x.ministrantId==ministrantId));
   toast('Usunięto');render();
 }
- 
+
 async function addWydarzenie(){
   const w=S.newWyd;if(!w.nazwa.trim()||!w.dataOd)return;
   const id=nextId(S.wydarzenia);
@@ -419,7 +422,7 @@ async function deleteWydarzenie(id){
   S.wydarzenia=S.wydarzenia.filter(w=>w.id!=id);
   toast('Usunięto');render();
 }
- 
+
 // ═════════════════════════ KOPIA ZAPASOWA ═════════════════════════
 async function exportBackup(){
   const data={
@@ -441,16 +444,18 @@ async function exportBackup(){
   toast('Kopia zapasowa pobrana');
 }
 function exportPunktyCSV(){
-  const rows=[...S.ministranci].sort((a,b)=>(S.punkty[b.id]||0)-(S.punkty[a.id]||0));
-  let csv='Imię;Nazwisko;Stopień;Punkty\n';
+  const okres=S.punktyOkres, miesiac=okres!=='all';
+  const okr=punktyOkres(okres);
+  const rows=[...S.ministranci].sort((a,b)=>(okr[b.id]||0)-(okr[a.id]||0));
+  let csv=miesiac?'Imię;Nazwisko;Stopień;Punkty w miesiącu;Punkty łącznie\n':'Imię;Nazwisko;Stopień;Punkty\n';
   rows.forEach(m=>{
-    csv+=`${m.imie};${m.nazwisko};${m.stopien};${S.punkty[m.id]||0}\n`;
+    csv+=`${m.imie};${m.nazwisko};${m.stopien};${okr[m.id]||0}${miesiac?';'+(S.punkty[m.id]||0):''}\n`;
   });
   // BOM na początku, żeby polskie znaki (ą,ę,ł...) wyświetlały się poprawnie w Excelu
   const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8;'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
-  a.href=url;a.download=`punkty-${todayStr()}.csv`;
+  a.href=url;a.download=`punkty-${miesiac?okres:todayStr()}.csv`;
   document.body.appendChild(a);a.click();a.remove();
   URL.revokeObjectURL(url);
   toast('Plik z punktami pobrany');
@@ -472,7 +477,7 @@ async function importBackupFile(input){
   }
   input.value='';
 }
- 
+
 // ═════════════════════════ RENDER: DZISIEJSZE MSZE ═════════════════════════
 function renderDzis(){
   const dateStr=S.viewDate,dow=dowOf(dateStr);
@@ -481,9 +486,9 @@ function renderDzis(){
   const canPrev=dateStr>addDaysStr(today,-6);
   const mszeD=S.msze.filter(m=>m.dzien===dow).sort((a,b)=>a.godzina.localeCompare(b.godzina));
   const wydDnia=S.wydarzenia.filter(w=>w.dataOd<=dateStr&&w.dataDo>=dateStr);
- 
+
   const dayLabel=dateStr===today?`Dziś, ${DAYS[dow]} ${fmtPL(dateStr)}`:`${DAYS[dow]} ${fmtPL(dateStr)}`;
- 
+
   const mszCards=mszeD.map(msza=>{
     const gDnia=grafikMszy(msza.id);
     const oblMins=gDnia.map(g=>fMin(g.ministrantId)).filter(Boolean);
@@ -492,7 +497,7 @@ function renderDzis(){
     const ik=`msza_${msza.id}_${dateStr}`;
     const oblIds=gDnia.map(g=>String(g.ministrantId));
     const dodOptions=S.ministranci.filter(m=>!oblIds.includes(String(m.id))&&!dods.find(d=>String(d.ministrantId)===String(m.id)));
- 
+
     const rows=oblMins.length?oblMins.map(m=>{
       const klucz=`${dateStr}_msza${msza.id}_${m.id}`;
       const w=wpisFind(klucz);
@@ -507,14 +512,14 @@ function renderDzis(){
         </button>
       </div>`;
     }).join(''):`<div class="empty">Brak przypisanych osób do tej mszy</div>`;
- 
+
     const dodItems=dods.map(d=>`
       <div class="dod-row">
         <i class="ti ti-check" style="color:var(--green);flex-shrink:0"></i>
         <span style="flex:1;font-size:13px">${d.name}</span>
         <button class="x-btn" onclick="removeDodatkowy('${dateStr}','msza',${msza.id},${d.ministrantId})">×</button>
       </div>`).join('');
- 
+
     return `<div class="card">
       <h2><i class="ti ti-building-church"></i>${msza.godzina}</h2>
       <p class="muted" style="margin-bottom:8px">Msza obowiązkowa</p>
@@ -528,7 +533,7 @@ function renderDzis(){
       ${dodItems}
     </div>`;
   }).join('');
- 
+
   const wydCards=wydDnia.map(wyd=>{
     const dodKey=dodKlucz(dateStr,'wydarzenie',wyd.id);
     const dods=S.dodatkowi[dodKey]||[];
@@ -552,7 +557,7 @@ function renderDzis(){
       </div>
     </div>`;
   }).join('');
- 
+
   return `
     <div class="date-nav">
       <button ${!canPrev?'disabled':''} onclick="S.viewDate=addDaysStr(S.viewDate,-1);render()"><i class="ti ti-chevron-left"></i></button>
@@ -564,19 +569,129 @@ function renderDzis(){
     ${wydCards}
   `;
 }
- 
+
 // ═════════════════════════ RENDER: PUNKTY ═════════════════════════
+const MIESIACE=['styczeń','luty','marzec','kwiecień','maj','czerwiec','lipiec','sierpień','wrzesień','październik','listopad','grudzień'];
+function miesiacLabel(ym){const [y,m]=ym.split('-');return `${MIESIACE[parseInt(m,10)-1]} ${y}`}
+function dostepneMiesiace(){
+  const set=new Set(S.wpisyPunktowe.map(w=>String(w.data).slice(0,7)));
+  set.add(todayStr().slice(0,7));
+  return [...set].filter(x=>/^\d{4}-\d{2}$/.test(x)).sort((a,b)=>b.localeCompare(a));
+}
+// Suma punktów każdej osoby w danym okresie ('all' = łącznie, 'RRRR-MM' = dany miesiąc)
+function punktyOkres(okres){
+  if(okres==='all')return S.punkty;
+  const res={};
+  S.wpisyPunktowe.forEach(w=>{
+    if(String(w.data).slice(0,7)!==okres)return;
+    res[w.ministrantId]=(res[w.ministrantId]||0)+(Number(w.punkty)||0);
+  });
+  return res;
+}
+function setPunktyOkres(v){
+  S.punktyOkres=v;
+  if(v==='all'&&S.punktySort.key==='lacznie')S.punktySort.key='punkty';
+  render();
+}
 function setPunktySort(key){
   if(S.punktySort.key===key)S.punktySort.dir=S.punktySort.dir==='asc'?'desc':'asc';
-  else{S.punktySort.key=key;S.punktySort.dir=(key==='punkty')?'desc':'asc';}
+  else{S.punktySort.key=key;S.punktySort.dir=(key==='punkty'||key==='lacznie')?'desc':'asc';}
   render();
 }
 function sortArrow(key){return S.punktySort.key===key?(S.punktySort.dir==='asc'?' ▲':' ▼'):''}
+
+// ── Symulator kolęd ──
+// 1) Osoby z ujemną sumą punktów nie dostają kolęd i nie liczą się do puli.
+// 2) Każda uprawniona osoba dostaje minimum (kandydat/ministrant: minNiski, lektor/animator: minWysoki).
+// 3) Pozostałe kolędy R = total - suma minimów. Wartość jednej kolędy = pula punktów / R.
+// 4) Każdy dostaje floor(punkty / wartość) kolęd, a ostatnie rozdziela się wg największych reszt
+//    (remis: więcej punktów, potem alfabetycznie).
+function koledaMin(m){return (m.stopien==='Lektor'||m.stopien==='Animator')?S.koleda.minWysoki:S.koleda.minNiski}
+function liczKoledy(){
+  const total=parseInt(S.koleda.total,10);
+  if(isNaN(total)||total<0)return null;
+  const ludzie=S.ministranci.map(m=>({m,pkt:S.punkty[m.id]||0,min:koledaMin(m),extra:0,rem:0}));
+  const upr=ludzie.filter(x=>x.pkt>=0);
+  const nieupr=ludzie.filter(x=>x.pkt<0);
+  const sumaMin=upr.reduce((a,x)=>a+x.min,0);
+  const R=total-sumaMin;
+  const pula=upr.reduce((a,x)=>a+x.pkt,0);
+  const w={total,sumaMin,R,pula,wartosc:null,ludzie,upr,nieupr,brak:0,nierozdane:0,samymiZerami:false};
+  if(R<0){w.brak=-R;return w;}
+  if(R>0&&pula>0){
+    upr.forEach(x=>{
+      x.rem=(x.pkt*R)%pula;                 // reszta (liczby całkowite — bez błędów zaokrągleń)
+      x.extra=(x.pkt*R-x.rem)/pula;         // część całkowita
+    });
+    w.wartosc=pula/R;
+  }
+  if(R>0&&pula===0)w.samymiZerami=true;
+  let left=R-upr.reduce((a,x)=>a+x.extra,0);
+  const order=[...upr].sort((a,b)=>
+    (b.rem-a.rem)||(b.pkt-a.pkt)||
+    (a.m.nazwisko+a.m.imie).localeCompare(b.m.nazwisko+b.m.imie,'pl'));
+  if(!order.length)w.nierozdane=left;
+  else{let i=0;while(left>0){order[i%order.length].extra++;left--;i++;}}
+  return w;
+}
+function symulujKoledy(){S.koleda.run=true;render();}
+
+function renderKoleda(){
+  const k=S.koleda;
+  let wynik='';
+  if(k.run){
+    const w=liczKoledy();
+    if(!w)wynik=`<p class="muted" style="color:var(--red)">Wpisz poprawną liczbę kolęd (liczba całkowita, min. 0).</p>`;
+    else if(w.brak>0)wynik=`<div class="empty" style="color:var(--red)">Za mało kolęd: samo minimum dla uprawnionych to <b>${w.sumaMin}</b>, a wpisano <b>${w.total}</b> — brakuje <b>${w.brak}</b>.</div>`;
+    else{
+      const rows=[...w.ludzie].sort((a,b)=>{
+        const ta=a.pkt>=0?a.min+a.extra:0,tb=b.pkt>=0?b.min+b.extra:0;
+        return (tb-ta)||(b.pkt-a.pkt)||(a.m.nazwisko+a.m.imie).localeCompare(b.m.nazwisko+b.m.imie,'pl');
+      }).map(x=>{
+        const ok=x.pkt>=0;
+        return `<tr><td>${x.m.imie}</td><td>${x.m.nazwisko}</td>
+          <td><span class="pts-badge ${STOPIEN_KOLOR[x.m.stopien]||''}">${x.m.stopien}</span></td>
+          <td style="text-align:right">${x.pkt}</td>
+          <td style="text-align:center">${ok?x.min:'—'}</td>
+          <td style="text-align:center">${ok?x.extra:'—'}</td>
+          <td style="text-align:center;font-weight:700">${ok?x.min+x.extra:'0 <span class="muted">(ujemne pkt)</span>'}</td></tr>`;
+      }).join('');
+      const razem=w.upr.reduce((a,x)=>a+x.min+x.extra,0);
+      wynik=`<div class="muted" style="margin:10px 0;line-height:1.6">
+          Kolęd do rozdania: <b>${w.total}</b> · minimum dla uprawnionych: <b>${w.sumaMin}</b> · do podziału wg punktów: <b>${w.R}</b><br>
+          Pula punktów (osoby z wynikiem ≥ 0): <b>${w.pula}</b> ·
+          wartość jednej kolędy: <b>${w.wartosc!==null?(Math.round(w.wartosc*100)/100)+' pkt':'—'}</b>
+        </div>
+        ${w.samymiZerami?'<p class="muted">Wszyscy uprawnieni mają 0 punktów — nadwyżkę rozdzielono po kolei (alfabetycznie).</p>':''}
+        ${w.nierozdane>0?`<p class="muted" style="color:var(--red)">Nie ma komu rozdać ${w.nierozdane} kolęd (nikt nie ma nieujemnej sumy punktów).</p>`:''}
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>Imię</th><th>Nazwisko</th><th>Stopień</th><th style="text-align:right">Punkty</th><th style="text-align:center">Minimum</th><th style="text-align:center">Z punktów</th><th style="text-align:center">Razem</th></tr></thead>
+          <tbody>${rows}</tbody>
+          <tfoot><tr><td colspan="6" style="text-align:right;font-weight:600">Suma rozdanych kolęd</td><td style="text-align:center;font-weight:700">${razem}</td></tr></tfoot>
+        </table></div>`;
+    }
+  }
+  return `<div class="card">
+    <h2><i class="ti ti-gift"></i>Symulator kolęd</h2>
+    <p class="muted">Liczone z punktów łącznych. To tylko symulacja — nic nie jest zapisywane.</p>
+    <div class="form-row" style="margin-top:10px">
+      <div class="fg"><label>Liczba kolęd</label><input type="number" min="0" value="${k.total}" oninput="S.koleda.total=this.value"></div>
+      <div class="fg"><label>Min.: kandydat / ministrant</label><input type="number" min="0" value="${k.minNiski}" oninput="S.koleda.minNiski=Math.max(0,parseInt(this.value)||0)"></div>
+      <div class="fg"><label>Min.: lektor / animator</label><input type="number" min="0" value="${k.minWysoki}" oninput="S.koleda.minWysoki=Math.max(0,parseInt(this.value)||0)"></div>
+      <button class="btn btn-primary" onclick="symulujKoledy()">Symuluj</button>
+    </div>
+    ${wynik}
+  </div>`;
+}
+
 function renderPunkty(){
   const {key,dir}=S.punktySort;
+  const okres=S.punktyOkres, miesiac=okres!=='all';
+  const okr=punktyOkres(okres);
   const rows=[...S.ministranci].sort((a,b)=>{
     let va,vb;
-    if(key==='punkty'){va=S.punkty[a.id]||0;vb=S.punkty[b.id]||0;}
+    if(key==='punkty'){va=okr[a.id]||0;vb=okr[b.id]||0;}
+    else if(key==='lacznie'){va=S.punkty[a.id]||0;vb=S.punkty[b.id]||0;}
     else if(key==='stopien'){va=STOPNIE.indexOf(a.stopien);vb=STOPNIE.indexOf(b.stopien);}
     else{va=(a[key]||'').toLowerCase();vb=(b[key]||'').toLowerCase();}
     const cmp=va<vb?-1:va>vb?1:0;
@@ -584,22 +699,30 @@ function renderPunkty(){
   }).map(m=>`
     <tr><td>${m.imie}</td><td>${m.nazwisko}</td>
       <td><span class="pts-badge ${STOPIEN_KOLOR[m.stopien]||''}">${m.stopien}</span></td>
-      <td style="text-align:right;font-weight:700">${S.punkty[m.id]||0}</td>
+      <td style="text-align:right;font-weight:700">${okr[m.id]||0}</td>
+      ${miesiac?`<td style="text-align:right;color:var(--text2)">${S.punkty[m.id]||0}</td>`:''}
     </tr>`).join('');
+  const opcje=`<option value="all" ${okres==='all'?'selected':''}>Łącznie (wszystko)</option>`+
+    dostepneMiesiace().map(ym=>`<option value="${ym}" ${okres===ym?'selected':''}>${miesiacLabel(ym)}</option>`).join('');
   return `<div class="card">
     <h2><i class="ti ti-star"></i>Punkty</h2>
+    <div class="form-row" style="margin-top:8px">
+      <div class="fg" style="max-width:260px"><label>Okres</label><select onchange="setPunktyOkres(this.value)">${opcje}</select></div>
+    </div>
     <div class="tbl-wrap"><table>
       <thead><tr>
         <th style="cursor:pointer" onclick="setPunktySort('imie')">Imię${sortArrow('imie')}</th>
         <th style="cursor:pointer" onclick="setPunktySort('nazwisko')">Nazwisko${sortArrow('nazwisko')}</th>
         <th style="cursor:pointer" onclick="setPunktySort('stopien')">Stopień${sortArrow('stopien')}</th>
-        <th style="cursor:pointer;text-align:right" onclick="setPunktySort('punkty')">Punkty${sortArrow('punkty')}</th>
+        <th style="cursor:pointer;text-align:right" onclick="setPunktySort('punkty')">${miesiac?'W miesiącu':'Punkty'}${sortArrow('punkty')}</th>
+        ${miesiac?`<th style="cursor:pointer;text-align:right" onclick="setPunktySort('lacznie')">Łącznie${sortArrow('lacznie')}</th>`:''}
       </tr></thead>
-      <tbody>${rows||'<tr><td colspan="4" class="empty">Brak ministrantów</td></tr>'}</tbody>
+      <tbody>${rows||`<tr><td colspan="${miesiac?5:4}" class="empty">Brak ministrantów</td></tr>`}</tbody>
     </table></div>
-  </div>`;
+  </div>
+  ${renderKoleda()}`;
 }
- 
+
 // ═════════════════════════ RENDER: HISTORIA ═════════════════════════
 function zrodloLabel(w){
   if(w.zrodloTyp==='msza'){
@@ -611,12 +734,18 @@ function zrodloLabel(w){
   return wyd?`wydarzenie: ${wyd.nazwa}`:'(usunięte wydarzenie)';
 }
 function renderHistoria(){
-  const wpisy=S.wpisyPunktowe.filter(w=>Number(w.punkty)!==0);
+  if(S.historiaOsoba!==''&&!fMin(S.historiaOsoba))S.historiaOsoba=''; // osoba mogła zostać usunięta
+  const osoba=S.historiaOsoba!==''?fMin(S.historiaOsoba):null;
+  const wpisy=S.wpisyPunktowe.filter(w=>Number(w.punkty)!==0&&(!osoba||String(w.ministrantId)===String(osoba.id)));
+  const sumaOsoby=wpisy.reduce((a,w)=>a+(Number(w.punkty)||0),0);
   const byDate={};
   wpisy.forEach(w=>{(byDate[w.data]=byDate[w.data]||[]).push(w)});
   const dates=Object.keys(byDate).sort((a,b)=>b.localeCompare(a));
+  const imieNazw=w=>{const m=fMin(w.ministrantId);return m?m.imie+' '+m.nazwisko:'?'};
+  const bySource=(a,b)=>zrodloLabel(a).localeCompare(zrodloLabel(b),'pl');
+  const sortFn=bySource;
   const blocks=dates.map(d=>{
-    const items=byDate[d].sort((a,b)=>zrodloLabel(a).localeCompare(zrodloLabel(b)));
+    const items=byDate[d].sort(sortFn);
     const rows=items.map(w=>{
       const m=fMin(w.ministrantId);
       const pkt=Number(w.punkty)||0;
@@ -628,11 +757,19 @@ function renderHistoria(){
     }).join('');
     return `<div class="hist-day"><h3>${fmtPL(d)}</h3>${rows}</div>`;
   }).join('');
+  const osobyOpts=`<option value="">Wszyscy</option>`+
+    [...S.ministranci].sort((a,b)=>(a.nazwisko+a.imie).localeCompare(b.nazwisko+b.imie,'pl'))
+      .map(m=>`<option value="${m.id}" ${osoba&&String(osoba.id)===String(m.id)?'selected':''}>${m.imie} ${m.nazwisko}</option>`).join('');
   return `<div class="card"><h2><i class="ti ti-history"></i>Historia</h2>
-    ${blocks||'<div class="empty">Brak jeszcze żadnych wpisów</div>'}
+    <div class="form-row" style="margin-top:8px">
+      <div class="fg" style="max-width:260px"><label>Osoba</label>
+        <select onchange="S.historiaOsoba=this.value;render()">${osobyOpts}</select></div>
+    </div>
+    ${osoba?`<p class="muted" style="margin:4px 0 12px">${osoba.imie} ${osoba.nazwisko} — suma punktów z historii: <b>${sumaOsoby}</b> (${wpisy.length} wpisów)</p>`:''}
+    ${blocks||`<div class="empty">${osoba?'Ta osoba nie ma jeszcze żadnych punktów w historii':'Brak jeszcze żadnych wpisów'}</div>`}
   </div>`;
 }
- 
+
 // ═════════════════════════ RENDER: PANEL OPIEKUNA ═════════════════════════
 function renderPanel(){
   if(!S.pinUnlocked){
@@ -645,7 +782,7 @@ function renderPanel(){
       <button class="btn btn-primary" onclick="checkPin()">${S.pinSet?'Odblokuj':'Ustaw PIN'}</button>
     </div>`;
   }
- 
+
   // ── Ministranci ──
   const minRows=S.ministranci.map(m=>{
     if(S.editMinId===m.id){
@@ -665,7 +802,7 @@ function renderPanel(){
         <button class="btn btn-danger" style="padding:5px 9px" onclick="deleteMin(${m.id})"><i class="ti ti-trash"></i></button>
       </td></tr>`;
   }).join('');
- 
+
   // ── Msze ──
   const mszaRows=[...S.msze].sort((a,b)=>a.dzien-b.dzien||a.godzina.localeCompare(b.godzina)).map(m=>`
     <tr><td>${DAYS[m.dzien]}</td><td>${m.godzina}</td>
@@ -675,7 +812,7 @@ function renderPanel(){
       <td><button class="btn btn-danger" style="padding:5px 9px" onclick="deleteMsza(${m.id})"><i class="ti ti-trash"></i></button></td>
     </tr>`).join('');
   const dayOpts=DISPLAY_ORDER.map(i=>`<option value="${i}" ${S.newMsza.dzien===i?'selected':''}>${DAYS[i]}</option>`).join('');
- 
+
   // ── Grafik ──
   const mszaOptsGraf=[...S.msze].sort((a,b)=>a.dzien-b.dzien||a.godzina.localeCompare(b.godzina))
     .map(m=>`<option value="${m.id}" ${S.newGrafikMszaId==m.id?'selected':''}>${mszaLabel(m)}</option>`).join('');
@@ -688,7 +825,7 @@ function renderPanel(){
     return `<tr><td>${ms?mszaLabel(ms):'?'}</td><td>${m?m.imie+' '+m.nazwisko:'?'}</td>
       <td><button class="btn btn-danger" style="padding:5px 9px" onclick="deleteGrafik(${g.mszaId},${g.ministrantId})"><i class="ti ti-trash"></i></button></td></tr>`;
   }).join('');
- 
+
   // ── Podgląd tygodniowy ──
   const weekByDay=DISPLAY_ORDER.map(dow=>{
     const mszeD=S.msze.filter(m=>m.dzien===dow).sort((a,b)=>a.godzina.localeCompare(b.godzina));
@@ -699,14 +836,14 @@ function renderPanel(){
     }).join('');
     return `<div class="week-day-block"><h4>${DAYS[dow]}</h4>${lines}</div>`;
   }).join('');
- 
+
   const weekByPerson=S.ministranci.map(m=>{
     const jego=S.grafik.filter(g=>String(g.ministrantId)===String(m.id))
       .map(g=>fMsza(g.mszaId)).filter(Boolean).sort((a,b)=>a.dzien-b.dzien||a.godzina.localeCompare(b.godzina));
     return `<tr><td>${m.imie} ${m.nazwisko}</td><td style="text-align:center">${jego.length}</td>
       <td style="font-size:12.5px;color:var(--text2)">${jego.map(mszaLabel).join(', ')||'—'}</td></tr>`;
   }).join('');
- 
+
   // ── Wydarzenia ──
   const wydRows=[...S.wydarzenia].sort((a,b)=>a.dataOd.localeCompare(b.dataOd)).map(w=>`
     <tr><td>${w.nazwa}</td>
@@ -714,7 +851,7 @@ function renderPanel(){
       <td><span class="pts-badge pb-blue">${pktStr(w.pktDodatkowy)}</span></td>
       <td><button class="btn btn-danger" style="padding:5px 9px" onclick="deleteWydarzenie(${w.id})"><i class="ti ti-trash"></i></button></td>
     </tr>`).join('');
- 
+
   return `
   <div class="card">
     <h2><i class="ti ti-users"></i>Ministranci</h2>
@@ -729,7 +866,7 @@ function renderPanel(){
       <tbody>${minRows||'<tr><td colspan="4" class="empty">Brak</td></tr>'}</tbody>
     </table></div>
   </div>
- 
+
   <div class="card">
     <h2><i class="ti ti-building-church"></i>Msze święte</h2>
     <div class="form-row">
@@ -745,7 +882,7 @@ function renderPanel(){
       <tbody>${mszaRows||'<tr><td colspan="6" class="empty">Brak</td></tr>'}</tbody>
     </table></div>
   </div>
- 
+
   <div class="card">
     <h2><i class="ti ti-calendar-week"></i>Grafik — zapisy na msze</h2>
     <p class="muted">Wybierz mszę, potem osobę.</p>
@@ -759,7 +896,7 @@ function renderPanel(){
       <tbody>${grafRows||'<tr><td colspan="3" class="empty">Brak</td></tr>'}</tbody>
     </table></div>
   </div>
- 
+
   <div class="card">
     <h2><i class="ti ti-layout-grid"></i>Podgląd tygodnia</h2>
     <div class="section-title">Msze i przypisane osoby</div>
@@ -770,7 +907,7 @@ function renderPanel(){
       <tbody>${weekByPerson||'<tr><td colspan="3" class="empty">Brak</td></tr>'}</tbody>
     </table></div>
   </div>
- 
+
   <div class="card">
     <h2><i class="ti ti-sparkles"></i>Wydarzenia dodatkowe</h2>
     <p class="muted">Jednodniowe (np. zbiórka) lub na zakres dat (np. majówka) — punkty liczą się każdego dnia z osobna.</p>
@@ -786,7 +923,7 @@ function renderPanel(){
       <tbody>${wydRows||'<tr><td colspan="4" class="empty">Brak</td></tr>'}</tbody>
     </table></div>
   </div>
- 
+
   <div class="card">
     <h2><i class="ti ti-database-export"></i>Kopia zapasowa</h2>
     <p class="muted">Dane są tylko na tym urządzeniu/w tej przeglądarce. Rób regularnie kopię zapasową (plik .json), żeby nic nie stracić w razie awarii/wyczyszczenia przeglądarki.</p>
@@ -797,13 +934,13 @@ function renderPanel(){
         <input type="file" accept="application/json" style="display:none" onchange="importBackupFile(this)">
       </label>
     </div>
-    <p class="muted" style="margin-top:14px">Sama tabela punktów do Excela (imię, nazwisko, stopień, punkty):</p>
+    <p class="muted" style="margin-top:14px">Sama tabela punktów do Excela — dla okresu wybranego w zakładce Punkty (łącznie albo wybrany miesiąc):</p>
     <div class="form-row">
       <button class="btn btn-outline" onclick="exportPunktyCSV()"><i class="ti ti-table"></i> Eksportuj punkty (CSV)</button>
     </div>
   </div>`;
 }
- 
+
 // ═════════════════════════ GŁÓWNY RENDER ═════════════════════════
 function render(){
   document.querySelectorAll('nav.tabbar button').forEach(b=>b.classList.toggle('active',b.dataset.tab===S.tab));
@@ -814,14 +951,14 @@ function render(){
   else if(S.tab==='historia')app.innerHTML=renderHistoria();
   else if(S.tab==='panel')app.innerHTML=renderPanel();
 }
- 
+
 // ═════════════════════════ SERVICE WORKER (PWA / OFFLINE) ═════════════════════════
 if('serviceWorker' in navigator){
   window.addEventListener('load',()=>{
     navigator.serviceWorker.register('./sw.js').catch(e=>console.warn('SW nie zarejestrowany:',e));
   });
 }
- 
+
 init();
 </script>
 </body>
